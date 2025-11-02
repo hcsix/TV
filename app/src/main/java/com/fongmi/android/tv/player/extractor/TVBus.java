@@ -83,7 +83,7 @@ public class TVBus implements Source.Extractor, Listener {
 
     @Override
     public void exit() {
-        if (tvcore != null) tvcore.quit();
+        if (tvcore != null) tvcore.stop();
         tvcore = null;
     }
 

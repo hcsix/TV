@@ -25,24 +25,22 @@ import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 public class VodConfig {
 
-    private Site home;
-    private String wall;
-    private Parse parse;
-    private Config config;
-    private List<Doh> doh;
-    private List<Rule> rules;
-    private List<Site> sites;
-    private List<String> ads;
-    private List<String> flags;
-    private List<Parse> parses;
-    private ExecutorService executor;
-
-    private boolean loadLive;
+    private volatile Site home;
+    private volatile String wall;
+    private volatile Parse parse;
+    private volatile Config config;
+    private volatile List<Doh> doh;
+    private volatile List<Rule> rules;
+    private volatile List<Site> sites;
+    private volatile List<String> ads;
+    private volatile List<String> flags;
+    private volatile List<Parse> parses;
+    private volatile Future<?> future;
+    private volatile boolean loadLive;
 
     private static class Loader {
         static volatile VodConfig INSTANCE = new VodConfig();
@@ -107,29 +105,26 @@ public class VodConfig {
         this.flags.clear();
         this.parses.clear();
         this.loadLive = true;
-        BaseLoader.get().clear();
+        App.execute(() -> BaseLoader.get().clear());
         return this;
     }
 
     public void load(Callback callback) {
-        if (executor != null) executor.shutdownNow();
-        executor = Executors.newSingleThreadExecutor();
-        executor.execute(() -> loadConfig(callback));
+        if (future != null && !future.isDone()) future.cancel(true);
+        future = App.submit(() -> loadConfig(callback));
+        callback.start();
     }
 
     private void loadConfig(Callback callback) {
         try {
-            checkJson(Json.parse(Decoder.getJson(UrlUtil.convert(config.getUrl()))).getAsJsonObject(), callback);
+            String json = Decoder.getJson(UrlUtil.convert(config.getUrl()));
+            JsonObject object = Json.parse(json).getAsJsonObject();
+            checkJson(object, callback);
         } catch (Throwable e) {
             if (TextUtils.isEmpty(config.getUrl())) App.post(() -> callback.error(""));
-            else loadCache(callback, e);
+            else App.post(() -> callback.error(Notify.getError(R.string.error_config_get, e)));
             e.printStackTrace();
         }
-    }
-
-    private void loadCache(Callback callback, Throwable e) {
-        if (!TextUtils.isEmpty(config.getJson())) checkJson(Json.parse(config.getJson()).getAsJsonObject(), callback);
-        else App.post(() -> callback.error(Notify.getError(R.string.error_config_get, e)));
     }
 
     private void checkJson(JsonObject object, Callback callback) {
@@ -159,8 +154,9 @@ public class VodConfig {
             if (loadLive && !Json.isEmpty(object, "lives")) initLive(object);
             String notice = Json.safeString(object, "notice");
             config.logo(Json.safeString(object, "logo"));
-            App.post(() -> callback.success(notice));
             config.json(object.toString()).update();
+            if (future.isCancelled()) return;
+            App.post(() -> callback.success(notice));
             App.post(callback::success);
         } catch (Throwable e) {
             e.printStackTrace();
@@ -173,16 +169,14 @@ public class VodConfig {
             initSite(object.getAsJsonObject("video"));
             return;
         }
+        List<Site> sites = new ArrayList<>();
         String spider = Json.safeString(object, "spider");
         BaseLoader.get().parseJar(spider, true);
         for (JsonElement element : Json.safeListElement(object, "sites")) {
-            Site site = Site.objectFrom(element);
-            if (sites.contains(site)) continue;
-            site.setApi(UrlUtil.convert(site.getApi()));
-            site.setExt(UrlUtil.convert(site.getExt()));
-            site.setJar(parseJar(site, spider));
-            sites.add(site.trans().sync());
+            Site site = Site.objectFrom(element, spider);
+            if (!sites.contains(site)) sites.add(site);
         }
+        setSites(sites);
         for (Site site : sites) {
             if (site.getKey().equals(config.getHome())) {
                 setHome(site);
@@ -190,18 +184,14 @@ public class VodConfig {
         }
     }
 
-    private void initLive(JsonObject object) {
-        Config temp = Config.find(config, 1).save();
-        boolean sync = LiveConfig.get().needSync(config.getUrl());
-        if (sync) LiveConfig.get().clear().config(temp).parse(object);
-    }
-
     private void initParse(JsonObject object) {
+        List<Parse> parses = new ArrayList<>();
         for (JsonElement element : Json.safeListElement(object, "parses")) {
             Parse parse = Parse.objectFrom(element);
             if (parse.getName().equals(config.getParse()) && parse.getType() > 1) setParse(parse);
             if (!parses.contains(parse)) parses.add(parse);
         }
+        setParses(parses);
     }
 
     private void initOther(JsonObject object) {
@@ -218,8 +208,26 @@ public class VodConfig {
         setAds(Json.safeListString(object, "ads"));
     }
 
-    private String parseJar(Site site, String spider) {
-        return site.getJar().isEmpty() ? spider : site.getJar();
+    private void initLive(JsonObject object) {
+        Config temp = Config.find(config, 1).save();
+        boolean sync = LiveConfig.get().needSync(config.getUrl());
+        if (sync) LiveConfig.get().clear().config(temp).parse(object);
+    }
+
+    public List<Site> getSites() {
+        return sites == null ? Collections.emptyList() : sites;
+    }
+
+    private void setSites(List<Site> sites) {
+        this.sites = sites;
+    }
+
+    public List<Parse> getParses() {
+        return parses == null ? Collections.emptyList() : parses;
+    }
+
+    private void setParses(List<Parse> parses) {
+        this.parses = parses;
     }
 
     public List<Doh> getDoh() {
@@ -240,14 +248,6 @@ public class VodConfig {
 
     private void setRules(List<Rule> rules) {
         this.rules = rules;
-    }
-
-    public List<Site> getSites() {
-        return sites == null ? Collections.emptyList() : sites;
-    }
-
-    public List<Parse> getParses() {
-        return parses == null ? Collections.emptyList() : parses;
     }
 
     public List<Parse> getParses(int type) {
@@ -277,7 +277,7 @@ public class VodConfig {
     }
 
     private void setFlags(List<String> flags) {
-        this.flags.addAll(flags);
+        this.flags = flags;
     }
 
     private void setHosts(List<String> hosts) {
@@ -325,9 +325,9 @@ public class VodConfig {
         for (Parse item : getParses()) item.setActivated(parse);
     }
 
-    public void setHome(Site home) {
-        this.home = home;
-        this.home.setActivated(true);
+    public void setHome(Site site) {
+        home = site;
+        home.setActivated(true);
         config.home(home.getKey()).save();
         for (Site item : getSites()) item.setActivated(home);
     }
@@ -336,6 +336,6 @@ public class VodConfig {
         this.wall = wall;
         boolean sync = !TextUtils.isEmpty(wall) && WallConfig.get().needSync(wall);
         Config temp = Config.find(wall, config.getName(), 2).save();
-        if (sync) WallConfig.get().config(temp);
+        if (sync) WallConfig.get().config(temp.update());
     }
 }

@@ -10,8 +10,6 @@ import com.fongmi.android.tv.impl.Diffable;
 import com.github.catvod.utils.Trans;
 import com.google.gson.annotations.SerializedName;
 
-import java.util.Objects;
-
 public class Value implements Parcelable, Diffable<Value> {
 
     @SerializedName("n")
@@ -19,7 +17,7 @@ public class Value implements Parcelable, Diffable<Value> {
     @SerializedName("v")
     private String v;
 
-    private boolean activated;
+    private transient boolean activated;
 
     public Value() {
     }

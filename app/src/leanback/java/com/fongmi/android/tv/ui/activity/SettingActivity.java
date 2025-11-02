@@ -26,7 +26,6 @@ import com.fongmi.android.tv.impl.ConfigCallback;
 import com.fongmi.android.tv.impl.DohCallback;
 import com.fongmi.android.tv.impl.LiveCallback;
 import com.fongmi.android.tv.impl.SiteCallback;
-import com.fongmi.android.tv.player.Source;
 import com.fongmi.android.tv.ui.base.BaseActivity;
 import com.fongmi.android.tv.ui.dialog.ConfigDialog;
 import com.fongmi.android.tv.ui.dialog.DohDialog;
@@ -141,16 +140,13 @@ public class SettingActivity extends BaseActivity implements ConfigCallback, Sit
     private void load(Config config) {
         switch (config.getType()) {
             case 0:
-                Notify.progress(this);
                 VodConfig.load(config, getCallback(0));
                 break;
             case 1:
-                Notify.progress(this);
                 LiveConfig.load(config, getCallback(1));
                 break;
             case 2:
                 Setting.putWall(0);
-                Notify.progress(this);
                 WallConfig.load(config, getCallback(2));
                 break;
         }
@@ -158,6 +154,11 @@ public class SettingActivity extends BaseActivity implements ConfigCallback, Sit
 
     private Callback getCallback(int type) {
         return new Callback() {
+            @Override
+            public void start() {
+                Notify.progress(getActivity());
+            }
+
             @Override
             public void success(String result) {
                 Notify.show(result);
@@ -254,7 +255,6 @@ public class SettingActivity extends BaseActivity implements ConfigCallback, Sit
 
     private void setWallRefresh(View view) {
         Setting.putWall(0);
-        Notify.progress(this);
         WallConfig.get().load(getCallback(2));
     }
 
@@ -281,8 +281,6 @@ public class SettingActivity extends BaseActivity implements ConfigCallback, Sit
 
     @Override
     public void setDoh(Doh doh) {
-        Source.get().stop();
-        Notify.progress(this);
         OkHttp.get().setDoh(doh);
         Setting.putDoh(doh.toString());
         mBinding.dohText.setText(doh.getName());
@@ -317,7 +315,6 @@ public class SettingActivity extends BaseActivity implements ConfigCallback, Sit
             @Override
             public void success() {
                 Notify.show(R.string.restore_success);
-                Notify.progress(getActivity());
                 setOtherText();
                 initConfig();
             }

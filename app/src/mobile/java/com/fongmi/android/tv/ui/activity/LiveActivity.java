@@ -106,7 +106,7 @@ public class LiveActivity extends BaseActivity implements CustomKeyDown.Listener
     private PiP mPiP;
 
     public static void start(Context context) {
-        if (!LiveConfig.isEmpty()) context.startActivity(new Intent(context, LiveActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("empty", false));
+        context.startActivity(new Intent(context, LiveActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("empty", LiveConfig.isEmpty()));
     }
 
     private boolean isEmpty() {
@@ -232,7 +232,6 @@ public class LiveActivity extends BaseActivity implements CustomKeyDown.Listener
         mViewModel.epg.observeForever(mObserveEpg);
         mViewModel.live.observe(this, live -> {
             mViewModel.getXml(live);
-            hideProgress();
             setGroup(live);
             setWidth(live);
         });
@@ -342,6 +341,7 @@ public class LiveActivity extends BaseActivity implements CustomKeyDown.Listener
 
     private void onLock() {
         setLock(!isLock());
+        setRequestedOrientation(getLockOrient());
         mKeyDown.setLock(isLock());
         checkLockImg();
         showControl();
@@ -427,6 +427,7 @@ public class LiveActivity extends BaseActivity implements CustomKeyDown.Listener
     }
 
     private boolean onTextLong() {
+        if (!mPlayers.haveTrack(C.TRACK_TYPE_TEXT)) return false;
         onSubtitleClick();
         return true;
     }
@@ -434,6 +435,16 @@ public class LiveActivity extends BaseActivity implements CustomKeyDown.Listener
     private boolean onActionTouch(View v, MotionEvent e) {
         if (e.getAction() == MotionEvent.ACTION_UP) setR1Callback();
         return false;
+    }
+
+    private int getLockOrient() {
+        if (isLock()) {
+            return ActivityInfo.SCREEN_ORIENTATION_LOCKED;
+        } else if (isRotate()) {
+            return ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT;
+        } else {
+            return ResUtil.isLand(this) ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT;
+        }
     }
 
     private void hideUI() {
@@ -574,7 +585,7 @@ public class LiveActivity extends BaseActivity implements CustomKeyDown.Listener
     public void onItemClick(Channel item) {
         if (!item.getData().getList().isEmpty() && item.isSelected() && mChannel != null && mChannel.equals(item) && mChannel.getGroup().equals(mGroup)) {
             showEpg(item);
-        } else {
+        } else if (mGroup != null) {
             mGroup.setPosition(mChannelAdapter.setSelected(item.group(mGroup)));
             mChannel = item;
             setMetadata();
@@ -711,7 +722,6 @@ public class LiveActivity extends BaseActivity implements CustomKeyDown.Listener
 
     @Override
     public void setConfig(Config config) {
-        Notify.progress(this);
         Config current = LiveConfig.get().getConfig();
         LiveConfig.load(config, getCallback(current));
     }
@@ -719,17 +729,21 @@ public class LiveActivity extends BaseActivity implements CustomKeyDown.Listener
     private Callback getCallback(Config config) {
         return new Callback() {
             @Override
+            public void start() {
+                showProgress();
+            }
+
+            @Override
             public void success() {
-                Notify.dismiss();
-                setLive(getHome());
                 RefreshEvent.config();
+                setLive(getHome());
             }
 
             @Override
             public void error(String msg) {
-                Notify.dismiss();
-                Notify.show(msg);
                 LiveConfig.get().clear().config(config).load();
+                Notify.show(msg);
+                hideProgress();
             }
         };
     }
@@ -1109,13 +1123,11 @@ public class LiveActivity extends BaseActivity implements CustomKeyDown.Listener
         mBinding.exo.setPlayer(mPlayers.get());
         setAudioOnly(false);
         setStop(false);
-        onPlay();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (isRedirect()) onPlay();
         setRedirect(false);
     }
 
@@ -1148,12 +1160,12 @@ public class LiveActivity extends BaseActivity implements CustomKeyDown.Listener
 
     @Override
     protected void onDestroy() {
-        super.onDestroy();
         mPlayers.release();
         Source.get().exit();
         PlaybackService.stop();
         App.removeCallbacks(mR1, mR2, mR3);
         mViewModel.url.removeObserver(mObserveUrl);
         mViewModel.epg.removeObserver(mObserveEpg);
+        super.onDestroy();
     }
 }

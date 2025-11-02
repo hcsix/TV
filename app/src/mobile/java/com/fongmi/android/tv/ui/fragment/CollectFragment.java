@@ -1,6 +1,5 @@
 package com.fongmi.android.tv.ui.fragment;
 
-import android.animation.ValueAnimator;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.Menu;
@@ -30,7 +29,6 @@ import com.fongmi.android.tv.ui.adapter.CollectAdapter;
 import com.fongmi.android.tv.ui.adapter.SearchAdapter;
 import com.fongmi.android.tv.ui.base.BaseFragment;
 import com.fongmi.android.tv.ui.custom.CustomScroller;
-import com.fongmi.android.tv.utils.PauseExecutor;
 import com.fongmi.android.tv.utils.ResUtil;
 
 import java.util.ArrayList;
@@ -43,9 +41,7 @@ public class CollectFragment extends BaseFragment implements MenuProvider, Colle
     private SearchAdapter mSearchAdapter;
     private CustomScroller mScroller;
     private SiteViewModel mViewModel;
-    private PauseExecutor mExecutor;
-    private ValueAnimator mAnimator;
-    private int maxWidth;
+    private List<Site> sites;
 
     public static CollectFragment newInstance(String keyword) {
         Bundle args = new Bundle();
@@ -76,11 +72,11 @@ public class CollectFragment extends BaseFragment implements MenuProvider, Colle
 
     @Override
     protected void initView() {
-        maxWidth = ResUtil.getScreenWidth() / (getCount() + 1) - ResUtil.dp2px(32);
         mScroller = new CustomScroller(this);
         setRecyclerView();
         setViewModel();
-        setAnimator();
+        setSites();
+        setWidth();
         search();
     }
 
@@ -100,36 +96,26 @@ public class CollectFragment extends BaseFragment implements MenuProvider, Colle
         mViewModel.result.observe(this, this::setSearch);
     }
 
-    private void setAnimator() {
-        mAnimator = new ValueAnimator();
-        mAnimator.addUpdateListener(animation -> {
-            ViewGroup.LayoutParams params = mBinding.collect.getLayoutParams();
-            params.width = (Integer) animation.getAnimatedValue();
-            mBinding.collect.setLayoutParams(params);
-        });
+    private void setSites() {
+        sites = new ArrayList<>();
+        for (Site site : VodConfig.get().getSites()) if (site.isSearchable()) sites.add(site);
     }
 
-    private List<Site> getSites() {
-        List<Site> items = new ArrayList<>();
-        for (Site site : VodConfig.get().getSites()) if (site.isSearchable()) items.add(site);
-        return items;
+    private void setWidth() {
+        int width = 0;
+        int space = ResUtil.dp2px(48);
+        int maxWidth = ResUtil.getScreenWidth() / (getCount() + 1) - ResUtil.dp2px(40);
+        for (Site site : sites) width = Math.max(width, ResUtil.getTextWidth(site.getName(), 14));
+        int contentWidth = width + space;
+        int minWidth = ResUtil.dp2px(120);
+        int finalWidth = Math.max(minWidth, Math.min(contentWidth, maxWidth));
+        ViewGroup.LayoutParams params = mBinding.collect.getLayoutParams();
+        params.width = finalWidth;
+        mBinding.collect.setLayoutParams(params);
     }
 
     private void search() {
-        List<Site> sites = getSites();
-        if (sites.isEmpty()) return;
-        if (mExecutor != null) mExecutor.shutdownNow();
-        mExecutor = new PauseExecutor(20, sites.size());
-        mCollectAdapter.setItems(List.of(Collect.all()), () -> {
-            for (Site site : sites) mExecutor.execute(() -> search(site, getKeyword()));
-        });
-    }
-
-    private void search(Site site, String keyword) {
-        try {
-            mViewModel.searchContent(site, keyword, false);
-        } catch (Throwable ignored) {
-        }
+        if (!sites.isEmpty()) mCollectAdapter.setItems(List.of(Collect.all()), () -> mViewModel.searchContent(sites, getKeyword(), false));
     }
 
     private int getCount() {
@@ -139,25 +125,10 @@ public class CollectFragment extends BaseFragment implements MenuProvider, Colle
     }
 
     private void setCollect(Result result) {
-        if (result == null) return;
+        if (result == null || result.getList().isEmpty()) return;
         if (mCollectAdapter.getPosition() == 0) mSearchAdapter.addAll(result.getList());
-        mCollectAdapter.add(Collect.create(result.getList()), this::setWidth);
+        mCollectAdapter.add(Collect.create(result.getList()));
         mCollectAdapter.add(result.getList());
-    }
-
-    private void setWidth() {
-        int maxTextWidth = 0;
-        int space = ResUtil.dp2px(48);
-        for (Collect item : mCollectAdapter.getItems()) maxTextWidth = Math.max(maxTextWidth, ResUtil.getTextWidth(item.getSite().getName(), 14));
-        int contentWidth = maxTextWidth + space;
-        int minWidth = ResUtil.dp2px(120);
-        int finalWidth = Math.max(minWidth, Math.min(contentWidth, maxWidth));
-        int startWidth = mBinding.collect.getWidth();
-        if (finalWidth == startWidth) return;
-        if (mAnimator.isRunning()) mAnimator.cancel();
-        mAnimator.setIntValues(startWidth, finalWidth);
-        mAnimator.setDuration(300);
-        mAnimator.start();
     }
 
     private void setSearch(Result result) {
@@ -185,7 +156,7 @@ public class CollectFragment extends BaseFragment implements MenuProvider, Colle
     public void onLoadMore(String page) {
         Collect activated = mCollectAdapter.getActivated();
         if ("all".equals(activated.getSite().getKey())) return;
-        mViewModel.searchContent(activated.getSite(), getKeyword(), page);
+        mViewModel.searchContent(activated.getSite(), getKeyword(), false, page);
         activated.setPage(Integer.parseInt(page));
         mScroller.setLoading(true);
     }
@@ -201,18 +172,6 @@ public class CollectFragment extends BaseFragment implements MenuProvider, Colle
     }
 
     @Override
-    public void onResume() {
-        super.onResume();
-        if (mExecutor != null) mExecutor.resume();
-    }
-
-    @Override
-    public void onPause() {
-        super.onPause();
-        if (mExecutor != null) mExecutor.pause();
-    }
-
-    @Override
     public void onHiddenChanged(boolean hidden) {
         if (hidden) requireActivity().removeMenuProvider(this);
         else initMenu();
@@ -221,7 +180,7 @@ public class CollectFragment extends BaseFragment implements MenuProvider, Colle
     @Override
     public void onDestroyView() {
         super.onDestroyView();
+        mViewModel.stopSearch();
         requireActivity().removeMenuProvider(this);
-        if (mExecutor != null) mExecutor.shutdownNow();
     }
 }
