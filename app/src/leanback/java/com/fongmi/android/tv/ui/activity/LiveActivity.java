@@ -232,25 +232,13 @@ public class LiveActivity extends BaseActivity implements GroupPresenter.OnClick
 
     private void checkLive() {
         if (isEmpty()) {
-            LiveConfig.get().init().load(getCallback());
+            LiveConfig.get().init().load(getCallback(null));
         } else {
             getLive();
         }
     }
 
-    private Callback getCallback() {
-        return new Callback() {
-            @Override
-            public void success() {
-                getLive();
-            }
 
-            @Override
-            public void error(String msg) {
-                Notify.show(msg);
-            }
-        };
-    }
 
     private void getLive() {
         mBinding.control.home.setText(LiveConfig.isOnly() ? getString(R.string.live_refresh) : getHome().getName());
@@ -686,11 +674,6 @@ public class LiveActivity extends BaseActivity implements GroupPresenter.OnClick
         App.post(this::hideControl, 100);
     }
 
-    @Override
-    public void setConfig(Config config) {
-        Config current = LiveConfig.get().getConfig();
-        LiveConfig.load(config, getCallback(current));
-    }
 
     private Callback getCallback(Config config) {
         return new Callback() {
@@ -721,7 +704,7 @@ public class LiveActivity extends BaseActivity implements GroupPresenter.OnClick
         LiveConfig.load(config, getCallback(current));
     }
 
-    private Callback getCallback(Config config) {
+    private Callback getCallback1(Config config) {
         return new Callback() {
             @Override
             public void success() {
